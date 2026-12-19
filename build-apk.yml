@@ -1,0 +1,978 @@
+# Whitelin Keyboard: builds the whole Android app from this one file.
+# Put this file at .github/workflows/build-apk.yml in a GitHub repository.
+# It writes out the app's source files, builds the APK and publishes it
+# on the repository's Releases page as WhitelinKeyboard.apk.
+
+name: Build Whitelin Keyboard APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Write project files
+        run: |
+          PROJ="$RUNNER_TEMP/whitelin"
+          rm -rf "$PROJ"
+          mkdir -p "$PROJ/app"
+          mkdir -p "$PROJ/app/src/main"
+          mkdir -p "$PROJ/app/src/main/kotlin/com/whitelin/keyboard"
+          mkdir -p "$PROJ/app/src/main/res/drawable"
+          mkdir -p "$PROJ/app/src/main/res/values"
+          mkdir -p "$PROJ/app/src/main/res/xml"
+          cat > "$PROJ/settings.gradle.kts" <<'WHITELIN_EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+
+          rootProject.name = "WhitelinKeyboard"
+          include(":app")
+          WHITELIN_EOF
+          cat > "$PROJ/build.gradle.kts" <<'WHITELIN_EOF'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          WHITELIN_EOF
+          cat > "$PROJ/gradle.properties" <<'WHITELIN_EOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          kotlin.code.style=official
+          android.nonTransitiveRClass=true
+          WHITELIN_EOF
+          cat > "$PROJ/app/build.gradle.kts" <<'WHITELIN_EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "com.whitelin.keyboard"
+              compileSdk = 34
+
+              defaultConfig {
+                  applicationId = "com.whitelin.keyboard"
+                  minSdk = 24
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+
+              buildTypes {
+                  release {
+                      isMinifyEnabled = false
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+
+              sourceSets {
+                  getByName("main") {
+                      java.srcDir("src/main/kotlin")
+                  }
+              }
+          }
+          WHITELIN_EOF
+          cat > "$PROJ/app/src/main/AndroidManifest.xml" <<'WHITELIN_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@drawable/ic_launcher"
+                  android:label="@string/app_name"
+                  android:theme="@android:style/Theme.Material.Light">
+
+                  <service
+                      android:name=".WhitelinIME"
+                      android:exported="true"
+                      android:label="@string/ime_name"
+                      android:permission="android.permission.BIND_INPUT_METHOD">
+                      <intent-filter>
+                          <action android:name="android.view.InputMethod" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.view.im"
+                          android:resource="@xml/method" />
+                  </service>
+
+                  <activity
+                      android:name=".SettingsActivity"
+                      android:exported="true"
+                      android:label="@string/app_name">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+              </application>
+          </manifest>
+          WHITELIN_EOF
+          cat > "$PROJ/app/src/main/res/xml/method.xml" <<'WHITELIN_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <input-method xmlns:android="http://schemas.android.com/apk/res/android"
+              android:settingsActivity="com.whitelin.keyboard.SettingsActivity">
+              <subtype
+                  android:imeSubtypeLocale="en_US"
+                  android:imeSubtypeMode="keyboard"
+                  android:label="@string/subtype_name" />
+          </input-method>
+          WHITELIN_EOF
+          cat > "$PROJ/app/src/main/res/values/strings.xml" <<'WHITELIN_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">Whitelin Keyboard</string>
+              <string name="ime_name">Whitelin Keyboard</string>
+              <string name="subtype_name">Whitelin</string>
+          </resources>
+          WHITELIN_EOF
+          cat > "$PROJ/app/src/main/res/drawable/ic_launcher.xml" <<'WHITELIN_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path
+                  android:fillColor="#14161C"
+                  android:pathData="M0,0h108v108h-108z" />
+              <!-- The rune wunjo (W), first letter of Whitelin's name -->
+              <path
+                  android:pathData="M42,26 L42,82 M42,26 L68,44 L42,62"
+                  android:strokeColor="#E8C872"
+                  android:strokeLineCap="round"
+                  android:strokeLineJoin="round"
+                  android:strokeWidth="7" />
+          </vector>
+          WHITELIN_EOF
+          cat > "$PROJ/app/src/main/res/drawable/ic_backspace.xml" <<'WHITELIN_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp"
+              android:height="24dp"
+              android:viewportWidth="24"
+              android:viewportHeight="24">
+              <path
+                  android:fillColor="#FFFFFFFF"
+                  android:fillType="evenOdd"
+                  android:pathData="M22,3H7c-0.69,0 -1.23,0.35 -1.59,0.88L0,12l5.41,8.11c0.36,0.53 0.9,0.89 1.59,0.89h15c1.1,0 2,-0.9 2,-2V5c0,-1.1 -0.9,-2 -2,-2zM19,15.59L17.59,17 14,13.41 10.41,17 9,15.59 12.59,12 9,8.41 10.41,7 14,10.59 17.59,7 19,8.41 15.41,12 19,15.59z" />
+          </vector>
+          WHITELIN_EOF
+          cat > "$PROJ/app/src/main/res/drawable/ic_shift.xml" <<'WHITELIN_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp"
+              android:height="24dp"
+              android:viewportWidth="24"
+              android:viewportHeight="24">
+              <path
+                  android:fillColor="#FFFFFFFF"
+                  android:pathData="M12,3L3,13H8V21H16V13H21Z" />
+          </vector>
+          WHITELIN_EOF
+          cat > "$PROJ/app/src/main/res/drawable/ic_enter.xml" <<'WHITELIN_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp"
+              android:height="24dp"
+              android:viewportWidth="24"
+              android:viewportHeight="24">
+              <path
+                  android:fillColor="#FFFFFFFF"
+                  android:pathData="M19,7v4H5.83l3.58,-3.59L8,6l-6,6 6,6 1.41,-1.41L5.83,13H21V7z" />
+          </vector>
+          WHITELIN_EOF
+          cat > "$PROJ/app/src/main/kotlin/com/whitelin/keyboard/WhitelinLayout.kt" <<'WHITELIN_EOF'
+          package com.whitelin.keyboard
+
+          /**
+           * Everything language-specific lives in this file.
+           * To change the alphabet, move a rune to another key, or add words, edit it here.
+           */
+          object WhitelinLayout {
+
+              const val NAME_IN_RUNES = "ᚹᚺᛁᛏᛖᛚᛁᚾ"
+
+              /** Runes for the two digraph letters, each on its own key (left of Z). */
+              const val TH = "ᚦ"
+              const val CH = "ᛩ"
+
+              /**
+               * QWERTY letter key -> Whitelin rune.
+               * Whitelin has no C or J, so those keys do not exist in rune mode.
+               * Q is K, so the Q key types ᚲ.
+               */
+              val runeForKey: Map<Char, String> = mapOf(
+                  'a' to "ᚨ",
+                  'b' to "ᛒ",
+                  'd' to "ᛞ",
+                  'e' to "ᛖ",
+                  'f' to "ᚠ",
+                  'g' to "ᚷ",
+                  'h' to "ᚺ",
+                  'i' to "ᛁ",
+                  'k' to "ᚲ",
+                  'l' to "ᛚ",
+                  'm' to "ᛗ",
+                  'n' to "ᚾ",
+                  'o' to "ᛟ",
+                  'p' to "ᛈ",
+                  'q' to "ᚲ",
+                  'r' to "ᚱ",
+                  's' to "ᛋ",
+                  't' to "ᛏ",
+                  'u' to "ᚢ",
+                  'v' to "ᚡ",
+                  'w' to "ᚹ",
+                  'x' to "ᛘ",
+                  'y' to "ᛃ",
+                  'z' to "ᛉ"
+              )
+
+              /** Small Latin label printed in the corner of each rune key. */
+              fun hintFor(c: Char): String = c.uppercase()
+
+              /** Alphabet chart shown in the keyboard's setup screen. */
+              val alphabetChart: List<Pair<String, String>> = listOf(
+                  "A" to "ᚨ", "B" to "ᛒ", "D" to "ᛞ", "E" to "ᛖ", "F" to "ᚠ", "G" to "ᚷ",
+                  "H" to "ᚺ", "I" to "ᛁ", "K" to "ᚲ", "L" to "ᛚ", "M" to "ᛗ", "N" to "ᚾ",
+                  "O" to "ᛟ", "P" to "ᛈ", "Q" to "ᚲ", "Ch" to "ᛩ", "R" to "ᚱ", "S" to "ᛋ",
+                  "T" to "ᛏ", "Th" to "ᚦ", "U" to "ᚢ", "V" to "ᚡ", "W" to "ᚹ", "X" to "ᛘ",
+                  "Y" to "ᛃ", "Z" to "ᛉ"
+              )
+
+              data class Form(val english: String, val rune: String)
+              data class PronounGroup(val title: String, val forms: List<Form>)
+
+              val pronouns: List<PronounGroup> = listOf(
+                  PronounGroup(
+                      "First person singular",
+                      listOf(
+                          Form("I", "ᛁ"),
+                          Form("Me", "ᛗᛁ"),
+                          Form("My", "ᛗᛖᛁ"),
+                          Form("Mine", "ᛗᛖᛃᛁᚾ"),
+                          Form("Myself", "ᛗᛖᚷᛟ")
+                      )
+                  ),
+                  PronounGroup(
+                      "First person plural",
+                      listOf(
+                          Form("We", "ᛟᚱᚨ"),
+                          Form("Us", "ᛟᚱᚢᛋ"),
+                          Form("Our", "ᛟᚢᚱ"),
+                          Form("Ours", "ᛟᚢᚱᛋ"),
+                          Form("Ourselves", "ᛟᚢᚱᛁᛈᛋᛖ")
+                      )
+                  ),
+                  PronounGroup(
+                      "Second person",
+                      listOf(
+                          Form("You", "ᛏᚢ"),
+                          Form("Your", "ᛏᚢᛋ"),
+                          Form("Yours", "ᛏᚢᚱᛋ"),
+                          Form("Yourself", "ᛏᚢᚱᛁᛈᛋᛖ"),
+                          Form("Yourselves", "ᛏᚢᚱᛁᛈᛋᛖᛋ")
+                      )
+                  )
+              )
+          }
+          WHITELIN_EOF
+          cat > "$PROJ/app/src/main/kotlin/com/whitelin/keyboard/WhitelinIME.kt" <<'WHITELIN_EOF'
+          package com.whitelin.keyboard
+
+          import android.content.Context
+          import android.graphics.Color
+          import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
+          import android.graphics.drawable.StateListDrawable
+          import android.inputmethodservice.InputMethodService
+          import android.os.Handler
+          import android.os.Looper
+          import android.text.InputType
+          import android.util.TypedValue
+          import android.view.Gravity
+          import android.view.HapticFeedbackConstants
+          import android.view.KeyEvent
+          import android.view.MotionEvent
+          import android.view.View
+          import android.view.ViewGroup
+          import android.view.inputmethod.EditorInfo
+          import android.view.inputmethod.InputMethodManager
+          import android.widget.FrameLayout
+          import android.widget.ImageView
+          import android.widget.LinearLayout
+          import android.widget.TextView
+
+          /**
+           * The Whitelin keyboard.
+           *
+           * Pages:
+           *  RUNES    - QWERTY positions, each key types a Whitelin rune (Latin letter shown in the corner)
+           *  LATIN    - plain QWERTY with Shift, for URLs, passwords and names
+           *  SYMBOLS  - punctuation and symbols
+           *  PRONOUNS - tap a pronoun to insert its rune form
+           *
+           * Tip: long-press the space bar to switch to another keyboard.
+           */
+          class WhitelinIME : InputMethodService() {
+
+              private enum class Page { RUNES, LATIN, SYMBOLS, PRONOUNS }
+              private enum class KeyStyle { NORMAL, SPECIAL, ACCENT }
+
+              private var page = Page.RUNES
+              private var shift = false
+              private var root: LinearLayout? = null
+
+              private val handler = Handler(Looper.getMainLooper())
+              private var repeatTask: Runnable? = null
+
+              private val runeFont: Typeface by lazy {
+                  try {
+                      Typeface.createFromAsset(assets, "fonts/Cardo-Regular.ttf")
+                  } catch (e: Exception) {
+                      Typeface.DEFAULT
+                  }
+              }
+
+              // Colors
+              private val cBackground = Color.parseColor("#14161C")
+              private val cKey = Color.parseColor("#2B2F3B")
+              private val cKeySpecial = Color.parseColor("#1F222B")
+              private val cKeyPressed = Color.parseColor("#454B5E")
+              private val cAccent = Color.parseColor("#E8C872")
+              private val cAccentPressed = Color.parseColor("#C9A955")
+              private val cText = Color.parseColor("#F1EDE0")
+              private val cHint = Color.parseColor("#8E93A4")
+              private val cOnAccent = Color.parseColor("#14161C")
+
+              // ---------------------------------------------------------------- lifecycle
+
+              override fun onCreateInputView(): View {
+                  val container = LinearLayout(this)
+                  container.orientation = LinearLayout.VERTICAL
+                  container.setBackgroundColor(cBackground)
+                  container.setPadding(dp(4), dp(4), dp(4), dp(6))
+                  root = container
+                  render()
+                  return container
+              }
+
+              override fun onEvaluateFullscreenMode(): Boolean = false
+
+              override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+                  super.onStartInputView(info, restarting)
+                  val inputType = info?.inputType ?: 0
+                  val cls = inputType and InputType.TYPE_MASK_CLASS
+                  val variation = inputType and InputType.TYPE_MASK_VARIATION
+
+                  page = when {
+                      cls == InputType.TYPE_CLASS_NUMBER ||
+                          cls == InputType.TYPE_CLASS_PHONE ||
+                          cls == InputType.TYPE_CLASS_DATETIME -> Page.SYMBOLS
+
+                      cls == InputType.TYPE_CLASS_TEXT && (
+                          variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                              variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+                              variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+                              variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+                              variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
+                              variation == InputType.TYPE_TEXT_VARIATION_URI
+                          ) -> Page.LATIN
+
+                      else -> Page.RUNES
+                  }
+                  shift = false
+                  render()
+              }
+
+              override fun onFinishInputView(finishingInput: Boolean) {
+                  stopRepeat()
+                  super.onFinishInputView(finishingInput)
+              }
+
+              // ---------------------------------------------------------------- rendering
+
+              private fun render() {
+                  val r = root ?: return
+                  r.removeAllViews()
+                  when (page) {
+                      Page.RUNES -> buildLetterPage(r, runes = true)
+                      Page.LATIN -> buildLetterPage(r, runes = false)
+                      Page.SYMBOLS -> buildSymbolsPage(r)
+                      Page.PRONOUNS -> buildPronounPage(r)
+                  }
+              }
+
+              private fun buildLetterPage(r: LinearLayout, runes: Boolean) {
+                  // Number row
+                  addRow(r, "1234567890".map { digitKey(it) }, 40)
+
+                  // QWERTYUIOP
+                  addRow(r, "qwertyuiop".map { letterKey(it, runes) })
+
+                  // A S D F G H K L in Whitelin (no J); full row in Latin. Centered.
+                  val row2 = mutableListOf<View>()
+                  val side = if (runes) 1f else 0.5f
+                  row2.add(spacer(side))
+                  (if (runes) "asdfghkl" else "asdfghjkl").forEach { row2.add(letterKey(it, runes)) }
+                  row2.add(spacer(side))
+                  addRow(r, row2)
+
+                  // Whitelin: [Th] [Ch] Z X V B N M [Backspace]   (no C)
+                  // Latin:    [Shift] Z X C V B N M [Backspace]
+                  val row3 = mutableListOf<View>()
+                  if (runes) {
+                      row3.add(
+                          key(WhitelinLayout.TH, hint = "TH", weight = 1.2f, sizeSp = 24f, runes = true) {
+                              commit(WhitelinLayout.TH)
+                          }
+                      )
+                      row3.add(
+                          key(WhitelinLayout.CH, hint = "CH", weight = 1.2f, sizeSp = 24f, runes = true) {
+                              commit(WhitelinLayout.CH)
+                          }
+                      )
+                  } else {
+                      row3.add(
+                          key(
+                              weight = 1.4f,
+                              style = if (shift) KeyStyle.ACCENT else KeyStyle.SPECIAL,
+                              iconRes = R.drawable.ic_shift
+                          ) {
+                              shift = !shift
+                              render()
+                          }
+                      )
+                  }
+                  (if (runes) "zxvbnm" else "zxcvbnm").forEach { row3.add(letterKey(it, runes)) }
+                  row3.add(backspaceKey(1.4f))
+                  addRow(r, row3)
+
+                  // Bottom row
+                  val bottom = mutableListOf<View>()
+                  bottom.add(
+                      key("?123", weight = 1.3f, style = KeyStyle.SPECIAL, sizeSp = 14f) {
+                          page = Page.SYMBOLS
+                          render()
+                      }
+                  )
+                  if (runes) {
+                      bottom.add(
+                          key("ABC", weight = 1.2f, style = KeyStyle.SPECIAL, sizeSp = 14f) {
+                              page = Page.LATIN
+                              shift = false
+                              render()
+                          }
+                      )
+                      bottom.add(
+                          key("ᛁ", hint = "pron.", weight = 1.3f, style = KeyStyle.SPECIAL, sizeSp = 22f, runes = true) {
+                              page = Page.PRONOUNS
+                              render()
+                          }
+                      )
+                  } else {
+                      bottom.add(
+                          key("ᚠ", weight = 1.2f, style = KeyStyle.SPECIAL, sizeSp = 22f, runes = true) {
+                              page = Page.RUNES
+                              render()
+                          }
+                      )
+                  }
+                  bottom.add(key(",", weight = 0.9f, sizeSp = 20f) { commit(",") })
+                  bottom.add(
+                      if (runes) spaceKey(WhitelinLayout.NAME_IN_RUNES, true, 3.2f)
+                      else spaceKey("Latin", false, 3.9f)
+                  )
+                  bottom.add(key(".", weight = 0.9f, sizeSp = 20f) { commit(".") })
+                  bottom.add(enterKey(1.3f))
+                  addRow(r, bottom)
+              }
+
+              private fun buildSymbolsPage(r: LinearLayout) {
+                  addRow(r, "1234567890".map { digitKey(it) }, 40)
+                  addRow(r, "@#$%&-+()/".map { symbolKey(it) })
+                  addRow(r, "*\"':;!?_=~".map { symbolKey(it) })
+
+                  val row3 = mutableListOf<View>()
+                  "<>[]{}\\|^".forEach { row3.add(symbolKey(it)) }
+                  row3.add(backspaceKey(1.4f))
+                  addRow(r, row3)
+
+                  val bottom = mutableListOf<View>()
+                  bottom.add(
+                      key("ᚠ", weight = 1.2f, style = KeyStyle.SPECIAL, sizeSp = 22f, runes = true) {
+                          page = Page.RUNES
+                          render()
+                      }
+                  )
+                  bottom.add(
+                      key("ABC", weight = 1.2f, style = KeyStyle.SPECIAL, sizeSp = 14f) {
+                          page = Page.LATIN
+                          shift = false
+                          render()
+                      }
+                  )
+                  bottom.add(key(",", weight = 0.9f, sizeSp = 20f) { commit(",") })
+                  bottom.add(spaceKey("", false, 3.6f))
+                  bottom.add(key(".", weight = 0.9f, sizeSp = 20f) { commit(".") })
+                  bottom.add(enterKey(1.3f))
+                  addRow(r, bottom)
+              }
+
+              private fun buildPronounPage(r: LinearLayout) {
+                  val metrics = resources.displayMetrics
+                  val screenDp = metrics.widthPixels / metrics.density
+
+                  for (group in WhitelinLayout.pronouns) {
+                      val title = TextView(this)
+                      title.text = group.title
+                      title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                      title.setTextColor(cHint)
+                      title.setPadding(dp(8), dp(2), 0, 0)
+                      r.addView(
+                          title,
+                          LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(16))
+                      )
+
+                      // Give longer words proportionally wider keys, then pick a font size that fits.
+                      val weights = group.forms.map { (it.rune.length + 1).toFloat() }
+                      val unit = (screenDp - 24f) / weights.sum()
+                      var sp = 22f
+                      for (f in group.forms) {
+                          val fit = ((f.rune.length + 1) * unit - 8f) / (f.rune.length * 0.7f)
+                          if (fit < sp) sp = fit
+                      }
+                      if (sp < 10f) sp = 10f
+
+                      val keys = group.forms.mapIndexed { i, f ->
+                          key(f.rune, hint = f.english, weight = weights[i], sizeSp = sp, runes = true) {
+                              commit(f.rune + " ")
+                          }
+                      }
+                      addRow(r, keys, 46)
+                  }
+
+                  val bottom = mutableListOf<View>()
+                  bottom.add(
+                      key("ᚠ", weight = 1.5f, style = KeyStyle.SPECIAL, sizeSp = 22f, runes = true) {
+                          page = Page.RUNES
+                          render()
+                      }
+                  )
+                  bottom.add(spaceKey(WhitelinLayout.NAME_IN_RUNES, true, 5f))
+                  bottom.add(backspaceKey(1.5f))
+                  bottom.add(enterKey(1.5f))
+                  addRow(r, bottom)
+              }
+
+              // ---------------------------------------------------------------- key builders
+
+              private fun digitKey(c: Char): View = key(c.toString(), sizeSp = 18f) { commit(c.toString()) }
+
+              private fun symbolKey(c: Char): View = key(c.toString(), sizeSp = 20f) { commit(c.toString()) }
+
+              private fun letterKey(c: Char, runes: Boolean): View {
+                  if (runes) {
+                      val glyph = WhitelinLayout.runeForKey.getValue(c)
+                      return key(glyph, hint = WhitelinLayout.hintFor(c), sizeSp = 24f, runes = true) {
+                          commit(glyph)
+                      }
+                  }
+                  val shown = if (shift) c.uppercase() else c.toString()
+                  return key(shown, sizeSp = 20f) {
+                      commit(shown)
+                      if (shift) {
+                          shift = false
+                          render()
+                      }
+                  }
+              }
+
+              private fun spaceKey(label: String, runes: Boolean, weight: Float): View {
+                  val v = key(label, weight = weight, sizeSp = 14f, runes = runes) { commit(" ") }
+                  v.setOnLongClickListener {
+                      val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                      imm.showInputMethodPicker()
+                      true
+                  }
+                  return v
+              }
+
+              private fun enterKey(weight: Float): View =
+                  key(weight = weight, style = KeyStyle.ACCENT, iconRes = R.drawable.ic_enter) { pressEnter() }
+
+              private fun backspaceKey(weight: Float): View {
+                  val v = key(weight = weight, style = KeyStyle.SPECIAL, iconRes = R.drawable.ic_backspace)
+                  v.setOnTouchListener { view, event ->
+                      when (event.actionMasked) {
+                          MotionEvent.ACTION_DOWN -> {
+                              view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                              deleteOne()
+                              startRepeat()
+                          }
+                          MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> stopRepeat()
+                      }
+                      false // let the view handle its own pressed state
+                  }
+                  return v
+              }
+
+              private fun key(
+                  label: String = "",
+                  hint: String? = null,
+                  weight: Float = 1f,
+                  style: KeyStyle = KeyStyle.NORMAL,
+                  sizeSp: Float = 20f,
+                  runes: Boolean = false,
+                  dim: Boolean = false,
+                  iconRes: Int = 0,
+                  onTap: (() -> Unit)? = null
+              ): FrameLayout {
+                  val v = FrameLayout(this)
+                  val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight)
+                  lp.setMargins(dp(2), dp(3), dp(2), dp(3))
+                  v.layoutParams = lp
+                  v.background = keyBackground(style)
+                  v.isClickable = true
+
+                  val fg = if (style == KeyStyle.ACCENT) cOnAccent else cText
+
+                  if (iconRes != 0) {
+                      val icon = ImageView(this)
+                      icon.setImageResource(iconRes)
+                      icon.setColorFilter(fg)
+                      v.addView(icon, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+                  } else {
+                      val tv = TextView(this)
+                      tv.text = label
+                      tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
+                      tv.setTextColor(fg)
+                      tv.gravity = Gravity.CENTER
+                      tv.includeFontPadding = false
+                      tv.maxLines = 1
+                      if (runes) tv.typeface = runeFont
+                      if (dim) tv.alpha = 0.45f
+                      if (hint != null) tv.setPadding(0, dp(7), 0, 0)
+                      v.addView(
+                          tv,
+                          FrameLayout.LayoutParams(
+                              ViewGroup.LayoutParams.MATCH_PARENT,
+                              ViewGroup.LayoutParams.MATCH_PARENT
+                          )
+                      )
+                  }
+
+                  if (hint != null) {
+                      val h = TextView(this)
+                      h.text = hint
+                      h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+                      h.setTextColor(cHint)
+                      h.includeFontPadding = false
+                      val hlp = FrameLayout.LayoutParams(
+                          ViewGroup.LayoutParams.WRAP_CONTENT,
+                          ViewGroup.LayoutParams.WRAP_CONTENT,
+                          Gravity.TOP or Gravity.END
+                      )
+                      hlp.setMargins(0, dp(3), dp(5), 0)
+                      v.addView(h, hlp)
+                  }
+
+                  if (onTap != null) {
+                      v.setOnClickListener {
+                          v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                          onTap()
+                      }
+                  }
+                  return v
+              }
+
+              private fun keyBackground(style: KeyStyle): StateListDrawable {
+                  val colors: Pair<Int, Int> = when (style) {
+                      KeyStyle.NORMAL -> Pair(cKey, cKeyPressed)
+                      KeyStyle.SPECIAL -> Pair(cKeySpecial, cKeyPressed)
+                      KeyStyle.ACCENT -> Pair(cAccent, cAccentPressed)
+                  }
+                  val states = StateListDrawable()
+                  states.addState(intArrayOf(android.R.attr.state_pressed), roundedRect(colors.second))
+                  states.addState(intArrayOf(), roundedRect(colors.first))
+                  return states
+              }
+
+              private fun roundedRect(color: Int): GradientDrawable {
+                  val d = GradientDrawable()
+                  d.setColor(color)
+                  d.cornerRadius = dp(8).toFloat()
+                  return d
+              }
+
+              private fun spacer(weight: Float): View {
+                  val v = View(this)
+                  v.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight)
+                  return v
+              }
+
+              private fun addRow(parent: LinearLayout, children: List<View>, heightDp: Int = 48) {
+                  val row = LinearLayout(this)
+                  row.orientation = LinearLayout.HORIZONTAL
+                  row.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(heightDp))
+                  for (c in children) row.addView(c)
+                  parent.addView(row)
+              }
+
+              private fun dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
+
+              // ---------------------------------------------------------------- text actions
+
+              private fun commit(text: String) {
+                  currentInputConnection?.commitText(text, 1)
+              }
+
+              private fun deleteOne() {
+                  sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+              }
+
+              private fun startRepeat() {
+                  stopRepeat()
+                  val task = object : Runnable {
+                      override fun run() {
+                          deleteOne()
+                          handler.postDelayed(this, 50)
+                      }
+                  }
+                  repeatTask = task
+                  handler.postDelayed(task, 400)
+              }
+
+              private fun stopRepeat() {
+                  repeatTask?.let { handler.removeCallbacks(it) }
+                  repeatTask = null
+              }
+
+              private fun pressEnter() {
+                  val options = currentInputEditorInfo?.imeOptions ?: 0
+                  val action = options and EditorInfo.IME_MASK_ACTION
+                  val noEnterAction = (options and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
+                  if (noEnterAction ||
+                      action == EditorInfo.IME_ACTION_NONE ||
+                      action == EditorInfo.IME_ACTION_UNSPECIFIED
+                  ) {
+                      sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+                  } else {
+                      currentInputConnection?.performEditorAction(action)
+                  }
+              }
+          }
+          WHITELIN_EOF
+          cat > "$PROJ/app/src/main/kotlin/com/whitelin/keyboard/SettingsActivity.kt" <<'WHITELIN_EOF'
+          package com.whitelin.keyboard
+
+          import android.app.Activity
+          import android.content.Context
+          import android.content.Intent
+          import android.graphics.Typeface
+          import android.os.Bundle
+          import android.provider.Settings
+          import android.text.InputType
+          import android.util.TypedValue
+          import android.view.Gravity
+          import android.view.ViewGroup
+          import android.view.inputmethod.InputMethodManager
+          import android.widget.Button
+          import android.widget.EditText
+          import android.widget.LinearLayout
+          import android.widget.ScrollView
+          import android.widget.TextView
+
+          /** Setup screen: enable the keyboard, switch to it, try it, and see the alphabet chart. */
+          class SettingsActivity : Activity() {
+
+              private lateinit var status: TextView
+              private lateinit var runeFont: Typeface
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+
+                  runeFont = try {
+                      Typeface.createFromAsset(assets, "fonts/Cardo-Regular.ttf")
+                  } catch (e: Exception) {
+                      Typeface.DEFAULT
+                  }
+
+                  val column = LinearLayout(this)
+                  column.orientation = LinearLayout.VERTICAL
+                  column.setPadding(dp(20), dp(24), dp(20), dp(32))
+
+                  // Title
+                  val rune = text(WhitelinLayout.NAME_IN_RUNES, 40f, runes = true)
+                  rune.gravity = Gravity.CENTER
+                  column.addView(rune, wrap())
+                  val title = text("Whitelin Keyboard", 20f)
+                  title.gravity = Gravity.CENTER
+                  column.addView(title, wrap(bottomDp = 16))
+
+                  status = text("", 14f)
+                  column.addView(status, wrap(bottomDp = 12))
+
+                  // Steps
+                  val enable = Button(this)
+                  enable.text = "1. Enable the keyboard"
+                  enable.setOnClickListener {
+                      startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                  }
+                  column.addView(enable, wrap(bottomDp = 8))
+
+                  val choose = Button(this)
+                  choose.text = "2. Switch to Whitelin"
+                  choose.setOnClickListener {
+                      val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                      imm.showInputMethodPicker()
+                  }
+                  column.addView(choose, wrap(bottomDp = 8))
+
+                  val tryIt = EditText(this)
+                  tryIt.hint = "3. Tap here and type in Whitelin"
+                  tryIt.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                  tryIt.minLines = 3
+                  tryIt.gravity = Gravity.TOP or Gravity.START
+                  tryIt.typeface = runeFont
+                  tryIt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+                  column.addView(tryIt, wrap(bottomDp = 8))
+
+                  column.addView(
+                      text("Tip: long-press the space bar to switch back to another keyboard.", 13f),
+                      wrap(bottomDp = 24)
+                  )
+
+                  // Alphabet chart
+                  column.addView(text("Alphabet", 18f), wrap(bottomDp = 6))
+                  val chart = StringBuilder()
+                  WhitelinLayout.alphabetChart.chunked(6).forEach { line ->
+                      chart.append(line.joinToString("     ") { "${it.first} ${it.second}" })
+                      chart.append("\n")
+                  }
+                  column.addView(text(chart.toString().trimEnd(), 20f, runes = true), wrap(bottomDp = 24))
+
+                  // Pronouns
+                  column.addView(text("Pronouns", 18f), wrap(bottomDp = 6))
+                  for (group in WhitelinLayout.pronouns) {
+                      column.addView(text(group.title, 13f), wrap())
+                      column.addView(
+                          text(group.forms.joinToString(" / ") { it.english }, 14f),
+                          wrap()
+                      )
+                      column.addView(
+                          text(group.forms.joinToString(" / ") { it.rune }, 20f, runes = true),
+                          wrap(bottomDp = 12)
+                      )
+                  }
+
+                  val scroll = ScrollView(this)
+                  scroll.addView(column)
+                  setContentView(scroll)
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                  val enabled = imm.enabledInputMethodList.any { it.packageName == packageName }
+                  status.text = if (enabled) {
+                      "Status: keyboard is enabled. Use step 2 to switch to it."
+                  } else {
+                      "Status: keyboard is not enabled yet. Start with step 1."
+                  }
+              }
+
+              private fun text(value: String, sp: Float, runes: Boolean = false): TextView {
+                  val tv = TextView(this)
+                  tv.text = value
+                  tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
+                  if (runes) tv.typeface = runeFont
+                  return tv
+              }
+
+              private fun wrap(bottomDp: Int = 0): LinearLayout.LayoutParams {
+                  val lp = LinearLayout.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT,
+                      ViewGroup.LayoutParams.WRAP_CONTENT
+                  )
+                  lp.bottomMargin = dp(bottomDp)
+                  return lp
+              }
+
+              private fun dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
+          }
+          WHITELIN_EOF
+
+      - name: Get rune font
+        run: |
+          PROJ="$RUNNER_TEMP/whitelin"
+          DEST="$PROJ/app/src/main/assets/fonts"
+          mkdir -p "$DEST"
+          if [ -f "$GITHUB_WORKSPACE/Cardo-Regular.ttf" ]; then
+            cp "$GITHUB_WORKSPACE/Cardo-Regular.ttf" "$DEST/Cardo-Regular.ttf"
+          else
+            curl -fsSL "https://github.com/google/fonts/raw/main/ofl/cardo/Cardo-Regular.ttf" -o "$DEST/Cardo-Regular.ttf"
+            curl -fsSL "https://github.com/google/fonts/raw/main/ofl/cardo/OFL.txt" -o "$DEST/OFL.txt" || true
+          fi
+          SIZE=$(stat -c%s "$DEST/Cardo-Regular.ttf")
+          if [ "$SIZE" -lt 100000 ]; then
+            echo "The rune font did not download correctly."
+            exit 1
+          fi
+
+      - name: Build debug APK
+        run: |
+          cd "$RUNNER_TEMP/whitelin"
+          gradle assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/WhitelinKeyboard.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WhitelinKeyboard-apk
+          path: WhitelinKeyboard.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Whitelin Keyboard (latest build)
+          files: WhitelinKeyboard.apk
